@@ -89,6 +89,14 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
+      - name: unzip kur
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null; then
+            choco install unzip --yes --no-progress
+            echo "C:/ProgramData/chocolatey/bin" >> "$GITHUB_PATH"
+          fi
+
       - name: Flutter kur
         uses: subosito/flutter-action@v2.12.0
         with:
