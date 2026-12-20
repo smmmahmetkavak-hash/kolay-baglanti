@@ -1,0 +1,168 @@
+name: Kolay Baglanti - Windows derleme
+
+on:
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: "3.24.5"
+  LLVM_VERSION: "15.0.6"
+  RUST_VERSION: "1.75"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  VCPKG_BINARY_SOURCES: "clear"
+
+jobs:
+  generate-bridge:
+    uses: ./.github/workflows/bridge.yml
+    with:
+      use-cache: false
+
+  windows:
+    needs: [generate-bridge]
+    runs-on: windows-2022
+    steps:
+      - name: Kaynak kodu al
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Bridge dosyalari
+        uses: actions/download-artifact@v4
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Kolay Baglanti markasini uygula
+        shell: bash
+        run: |
+          set -e
+          # Program adi
+          sed -i 's/RwLock::new("RustDesk".to_owned())/RwLock::new("KolayBaglanti".to_owned())/' libs/hbb_common/src/config.rs
+          grep -n 'KolayBaglanti' libs/hbb_common/src/config.rs
+          # Ana ekrana ofis bilgisi
+          python - <<'PY'
+          import io
+          p = 'flutter/lib/desktop/pages/desktop_home_page.dart'
+          s = io.open(p, encoding='utf-8').read()
+          marker = '      buildTip(context),\n'
+          block = (
+              "      Padding(\n"
+              "        padding: const EdgeInsets.only(left: 20, right: 16, top: 12),\n"
+              "        child: Column(\n"
+              "          crossAxisAlignment: CrossAxisAlignment.start,\n"
+              "          children: const [\n"
+              "            Text('Kolay Bağlantı', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Color(0xFF1565C0))),\n"
+              "            SizedBox(height: 4),\n"
+              "            Text('SMMM Ahmet Kavak', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),\n"
+              "            Text('Kazım Karabekir Mah. 2031 Sk. No:2/2 Etimesgut/Ankara', style: TextStyle(fontSize: 12)),\n"
+              "          ],\n"
+              "        ),\n"
+              "      ),\n"
+          )
+          assert marker in s, 'marker yok'
+          s = s.replace(marker, block + marker, 1)
+          io.open(p, 'w', encoding='utf-8', newline='\n').write(s)
+          print('ana ekran guncellendi')
+          PY
+          # Simge
+          pip install --quiet pillow
+          python - <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          S = 512
+          im = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+          d = ImageDraw.Draw(im)
+          d.rounded_rectangle([16, 16, S - 16, S - 16], radius=110, fill=(21, 101, 192, 255))
+          f = ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf', 250)
+          t = 'KB'
+          b = d.textbbox((0, 0), t, font=f)
+          d.text(((S - (b[2] - b[0])) / 2 - b[0], (S - (b[3] - b[1])) / 2 - b[1]), t, font=f, fill='white')
+          sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+          for p in ['res/icon.ico', 'res/tray-icon.ico', 'flutter/windows/runner/resources/app_icon.ico']:
+              im.save(p, sizes=sizes)
+          for p, n in [('res/icon.png', 512), ('res/128x128.png', 128), ('res/64x64.png', 64), ('res/32x32.png', 32)]:
+              im.resize((n, n), Image.LANCZOS).save(p)
+          print('simge hazir')
+          PY
+
+      - name: LLVM kur
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: ${{ env.LLVM_VERSION }}
+
+      - name: Flutter kur
+        uses: subosito/flutter-action@v2.12.0
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          architecture: x64
+
+      - name: RustDesk flutter motoru
+        run: |
+          flutter doctor -v
+          flutter precache --windows
+          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
+          mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+
+      - name: Flutter yamasi
+        shell: bash
+        run: |
+          cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff $(dirname $(dirname $(which flutter)))
+          cd $(dirname $(dirname $(which flutter)))
+          git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
+
+      - name: Flutter paketleri
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: Rust kur
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-pc-windows-msvc
+          components: "rustfmt"
+
+      - name: vcpkg kur
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+
+      - name: vcpkg paketleri
+        env:
+          VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+        shell: bash
+        run: |
+          $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"
+
+      - name: Programi derle
+        run: |
+          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
+          mv ./flutter/build/windows/x64/runner/Release ./rustdesk
+
+      - name: Runner.res kopyala
+        continue-on-error: true
+        shell: bash
+        run: |
+          runner_res=$(find . -name "Runner.res" | head -1)
+          if [ -n "$runner_res" ]; then cp "$runner_res" ./libs/portable/Runner.res; fi
+
+      - name: Tek dosya exe yap
+        shell: bash
+        run: |
+          sed -i '/dpiAware/d' res/manifest.xml
+          pushd ./libs/portable
+          pip3 install --only-binary=:all: --require-hashes -r ../../.github/requirements/portable-pack.txt
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
+          popd
+          mkdir -p ./cikti
+          mv ./target/release/rustdesk-portable-packer.exe "./cikti/KolayBaglanti.exe"
+          ls -l ./cikti
+
+      - name: Programi yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: KolayBaglanti
+          path: ./cikti/KolayBaglanti.exe
+          if-no-files-found: error
