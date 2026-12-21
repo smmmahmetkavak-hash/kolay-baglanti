@@ -36,34 +36,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          # Program adi
-          sed -i 's/RwLock::new("RustDesk".to_owned())/RwLock::new("KolayBaglanti".to_owned())/' libs/hbb_common/src/config.rs
-          grep -n 'KolayBaglanti' libs/hbb_common/src/config.rs
-          # Ana ekrana ofis bilgisi
-          python - <<'PY'
-          import io
-          p = 'flutter/lib/desktop/pages/desktop_home_page.dart'
-          s = io.open(p, encoding='utf-8').read()
-          marker = '      buildTip(context),\n'
-          block = (
-              "      Padding(\n"
-              "        padding: const EdgeInsets.only(left: 20, right: 16, top: 12),\n"
-              "        child: Column(\n"
-              "          crossAxisAlignment: CrossAxisAlignment.start,\n"
-              "          children: const [\n"
-              "            Text('Kolay Bağlantı', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Color(0xFF1565C0))),\n"
-              "            SizedBox(height: 4),\n"
-              "            Text('SMMM Ahmet Kavak', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),\n"
-              "            Text('Kazım Karabekir Mah. 2031 Sk. No:2/2 Etimesgut/Ankara', style: TextStyle(fontSize: 12)),\n"
-              "          ],\n"
-              "        ),\n"
-              "      ),\n"
-          )
-          assert marker in s, 'marker yok'
-          s = s.replace(marker, block + marker, 1)
-          io.open(p, 'w', encoding='utf-8', newline='\n').write(s)
-          print('ana ekran guncellendi')
-          PY
+          python .github/kolay/brand.py
           # Simge
           pip install --quiet pillow
           python - <<'PY'
@@ -122,6 +95,10 @@ jobs:
       - name: Flutter paketleri
         working-directory: flutter
         run: flutter pub get --enforce-lockfile
+
+      - name: Yeni ekran kontrolu
+        working-directory: flutter
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/desktop/pages/kolay_home.dart lib/desktop/pages/desktop_home_page.dart
 
       - name: Rust kur
         uses: dtolnay/rust-toolchain@master
